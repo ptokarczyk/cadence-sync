@@ -1,0 +1,26 @@
+[project]
+name = "cadence-sync"
+version = "0.2.0"
+description = "Local macOS MyWhoosh to Garmin Connect and Strava synchronizer"
+requires-python = ">=3.11"
+license = "GPL-3.0-only"
+readme = "README.md"
+dependencies = [
+  "requests==2.34.2",
+  "garminconnect==0.2.38",
+  "garth==0.5.21",
+  "fit-tool==0.9.15",
+  "python-dotenv==1.2.4",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

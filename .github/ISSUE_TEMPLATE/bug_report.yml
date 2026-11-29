@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a reproducible problem without private account data.
+body:
+  - type: markdown
+    attributes:
+      value: Never paste passwords, tokens, signed URLs, FIT files, or raw account responses.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: macOS version, CPU architecture, and app version

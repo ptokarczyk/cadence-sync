@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="pl">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Cadence Sync</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111615;
+      --card: #1b2320;
+      --edge: #34453a;
+      --muted: #a5b5ab;
+      --lime: #d5fb6a;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: var(--bg);
+      color: #eef5ef;
+      font:
+        16px -apple-system,
+        BlinkMacSystemFont,
+        Segoe UI,
+        sans-serif;
+      margin: 0;
+    }
+    main {
+      max-width: 1040px;
+      margin: 48px auto;
+      padding: 0 22px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 34px;
+    }
+    .brand {
+      font-weight: 800;
+      letter-spacing: -1.8px;
+      font-size: 30px;
+    }
+    .brand span {
+      color: var(--lime);
+    }
+    .label {
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: 2px;
+    }
+    h1 {
+      font-size: 44px;
+      letter-spacing: -1.8px;
+      margin: 14px 0;
+    }
+    p {
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--edge);
+      border-radius: 18px;
+      padding: 24px;
+      margin: 18px 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+    .grid .card {
+      margin: 0;
+    }
+    h2 {
+      font-size: 20px;
+      margin: 0 0 12px;
+    }
+    button,
+    .link {
+      border: 0;
+      border-radius: 10px;
+      padding: 12px 18px;
+      background: var(--lime);
+      color: #19220b;
+      font:
+        600 15px -apple-system,
+        BlinkMacSystemFont,
+        Segoe UI,
+        sans-serif;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
+    }
+    button.secondary,
+    .link {
+      background: #2b3830;
+      color: #eef5ef;
+      border: 1px solid #4b6253;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: wait;
+    }
+    input:not([type="checkbox"]) {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #4b6253;
+      border-radius: 8px;
+      background: #111915;
+      color: white;
+      margin: 6px 0 13px;
+      font: inherit;
+    }
+    label {
+      color: var(--muted);
+      font-size: 14px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .pill {
+      display: inline-block;
+      border: 1px solid #536840;
+      border-radius: 30px;
+      color: var(--lime);
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+    .row {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .small {
+      font-size: 13px;
+    }
+    .status {
+      border-left: 3px solid var(--lime);
+      padding: 12px 16px;
+      background: #222f25;
+      line-height: 1.6;
+      white-space: pre-line;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 14px;
+    }
+    td,
+    th {
+      padding: 14px 8px;
+      border-bottom: 1px solid var(--edge);
+    }
+    th {
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    input[type="checkbox"] {
+      accent-color: var(--lime);
+      width: 18px;
+      height: 18px;
+    }
+    a {
+      color: var(--lime);
+    }
+    #events {
+      font:
+        12px ui-monospace,
+        monospace;
+      color: var(--muted);
+      line-height: 1.7;
+      max-height: 180px;
+      overflow: auto;
+    }
+    .overflow {
+      overflow: auto;
+    }
+    .hint {
+      color: #e8ce90;
+    }
+    .hide {
+      display: none;
+    }
+    footer {
+      color: var(--muted);
+      font-size: 12px;
+      margin: 28px 0;
+    }
+    @media (max-width: 650px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      h1 {
+        font-size: 34px;
+      }
+      main {
+        margin: 25px auto;
+      }
+      .card {
+        padding: 18px;
+      }
+      header {
+        align-items: start;
+        gap: 15px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div class="brand">cadence<span> / sync</span></div>
+      <span class="pill">LOKALNIE NA TWOIM MACU</span>
+    </header>
+    <div class="label">MYWHOOSH → GARMIN CONNECT + STRAVA</div>
+    <h1>Jedna jazda. Wszystko w jednym miejscu.</h1>
+    <p>Połącz konta, wybierz jazdy i kliknij synchronizację. Bez Terminala.</p>
+    <div class="grid">
+      <section class="card">
+        <h2>01 / MyWhoosh</h2>
+        <p id="whooshState">Sprawdzanie połączenia…</p>
+        <button class="secondary" onclick="action('/api/whoosh-login')">
+          Połącz MyWhoosh
+        </button>
+        <p class="small">
+          Logujesz się na oficjalnej stronie MyWhoosh w osobnym oknie. Aplikacja
+          zapamięta sesję lokalnie, bez kopiowania tokenów.
+        </p>
+      </section>
+      <section class="card">
+        <h2>02 / Miejsca docelowe</h2>
+        <div class="row">
+          <label
+            ><input id="toGarmin" type="checkbox" checked /> Garmin
+            Connect</label
+          ><label
+            ><input id="toStrava" type="checkbox" /> Strava
+            (bezpośrednio)</label
+          >
+        </div>
+        <p id="accountState" class="small"></p>
+        <p id="stravaState" class="small"></p>
+        <a
+          href="#settings"
+          onclick="document.getElementById('settings').open = true"
+          >Ustawienia kont</a
+        >
+      </section>
+    </div>
+    <section class="card">
+      <div class="row" style="justify-content: space-between">
+        <h2>Twoje jazdy</h2>
+        <button id="load" onclick="action('/api/load')">Pobierz jazdy</button>
+      </div>
+      <p class="small">
+        Lista obejmuje najnowszą stronę jazd udostępnioną przez MyWhoosh.
+        Zaznacz tylko treningi, które chcesz przenieść. *Dystans w jednostce
+        zwracanej przez MyWhoosh; przesyłany plik FIT zachowuje oryginalne
+        jednostki.
+      </p>
+      <div id="rideList" class="overflow">
+        <p>Połącz MyWhoosh i pobierz listę.</p>
+      </div>
+      <div class="row" style="margin-top: 22px">
+        <button id="sync" onclick="synchronize()">
+          Synchronizuj zaznaczone</button
+        ><span class="small" style="color: var(--muted)"
+          >Potwierdzone wysyłki są pomijane przy kolejnej próbie.</span
+        >
+      </div>
+    </section>
+    <div id="message" class="status">Uruchamianie…</div>
+    <section id="mfaBox" class="card hide">
+      <h2>Kod weryfikacyjny Garmin</h2>
+      <p>Sprawdź e-mail lub aplikację uwierzytelniającą.</p>
+      <input
+        id="mfaCode"
+        inputmode="numeric"
+        autocomplete="one-time-code"
+        placeholder="Wpisz kod"
+      /><button
+        onclick="
+          action('/api/mfa', { code: document.getElementById('mfaCode').value })
+        "
+      >
+        Potwierdź kod
+      </button>
+    </section>
+    <details id="settings" class="card">
+      <summary>Ustawienia kont i Stravy</summary>
+      <p class="small">
+        Hasła wpisane poniżej zapisują się tylko na tym Macu, w prywatnym pliku
+        aplikacji. Puste pola pozostawiają obecne hasła.
+      </p>
+      <div class="grid">
+        <div>
+          <h2>Garmin Connect</h2>
+          <label
+            >E-mail<input
+              id="garminEmail"
+              autocomplete="username"
+              type="email" /></label
+          ><label
+            >Hasło<input
+              id="garminPassword"
+              autocomplete="new-password"
+              type="password"
+          /></label>
+        </div>
+        <div>
+          <h2>Strava</h2>
+          <p class="small">
+            Jeśli masz połączenie MyWhoosh → Strava, nowe jazdy trafiają tam z
+            MyWhoosh. W takim przypadku pozostaw „Strava (bezpośrednio)”
+            odznaczone. Ten panel nie potwierdza wysyłek wykonanych przez
+            MyWhoosh.
+          </p>
+          <a
+            class="link"
+            href="https://event.mywhoosh.com/user/activities"
+            target="_blank"
+            rel="noreferrer"
+            >Otwórz profil MyWhoosh</a
+          >
+        </div>
+      </div>
+      <button class="secondary" onclick="saveSettings()">
+        Zapisz ustawienia
+      </button>
+      <details style="margin-top: 24px">
+        <summary>Bezpośrednia wysyłka do Stravy (także starsze jazdy)</summary>
+        <p class="small">
+          Strava wymaga identyfikatora własnej aplikacji OAuth. Jednorazowo
+          otwórz
+          <a
+            href="https://www.strava.com/settings/api"
+            target="_blank"
+            rel="noreferrer"
+            >ustawienia API Stravy</a
+          >, utwórz aplikację o nazwie „Cadence Sync”, ustaw stronę WWW
+          <b>http://localhost</b> oraz „Authorization Callback Domain” na
+          <b>127.0.0.1</b>. Wklej Client ID i Client Secret poniżej, zapisz
+          ustawienia i kliknij „Połącz Stravę”.
+        </p>
+        <label>Client ID<input id="stravaID" autocomplete="off" /></label
+        ><label
+          >Client Secret<input
+            id="stravaSecret"
+            type="password"
+            autocomplete="new-password"
+        /></label>
+        <div class="row">
+          <button class="secondary" onclick="saveSettings()">
+            Zapisz ustawienia</button
+          ><button onclick="connectStrava()">Połącz Stravę</button>
+        </div>
+        <p class="small hint">
+          Przy bezpośredniej wysyłce wyłącz pozostałe drogi przesyłania tych
+          samych jazd do Stravy, aby uniknąć duplikatów.
+        </p>
+      </details>
+    </details>
+    <section class="card">
+      <h2>Historia synchronizacji</h2>
+      <div id="history" class="overflow"><p>Brak przesłanych jazd.</p></div>
+    </section>
+    <details class="card">
+      <summary>Przebieg operacji</summary>
+      <div id="events"></div>
+    </details>
+    <p class="small hint">
+      Wskaźniki Garmina: aplikacja oznacza plik jako Garmin Edge 840, aby
+      zastosować nieoficjalne obejście. Nie wylicza ani nie dopisuje obciążenia.
+      Po pierwszej jeździe zsynchronizuj Fenixa z Connect i sprawdź Training
+      Effect oraz obciążenie — ich naliczenie zależy od Garmina.
+    </p>
+    <footer>
+      Cadence Sync · panel dostępny wyłącznie na 127.0.0.1 · oryginalna moc,
+      tętno i dystans z pliku MyWhoosh
+    </footer>
+  </main>
+  <script>
+    const KEY = "__KEY__";
+    let lastActivities = "",
+      initialized = false;
+    const esc = (s) =>
+      String(s ?? "").replace(
+        /[&<>"']/g,
+        (c) =>
+          ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;",
+          })[c],
+      );
+    function date(v) {
+      if (!v) return "—";
+      let d = new Date(typeof v === "number" ? v * (v < 1e12 ? 1000 : 1) : v);
+      return isNaN(d) ? String(v) : d.toLocaleString("pl-PL");
+    }
+    async function api(path, p) {
+      const r = await fetch(path, {
+        method: p === undefined ? "GET" : "POST",
+        headers: { "Content-Type": "application/json", "X-Cadence-Key": KEY },
+        body: p === undefined ? undefined : JSON.stringify(p),
+      });
+      const x = await r.json();
+      if (!r.ok || x.error) throw Error(x.error || "Błąd operacji");
+      return x;
+    }
+    async function action(path, p = {}) {
+      try {
+        await api(path, p);
+        await refresh();
+      } catch (e) {
+        document.getElementById("message").textContent = e.message;
+      }
+    }
+    async function saveSettings() {
+      await action("/api/settings", {
+        GARMIN_USERNAME: document.getElementById("garminEmail").value,
+        GARMIN_PASSWORD: document.getElementById("garminPassword").value,
+        STRAVA_CLIENT_ID: document.getElementById("stravaID").value,
+        STRAVA_CLIENT_SECRET: document.getElementById("stravaSecret").value,
+      });
+      document.getElementById("garminPassword").value = "";
+      document.getElementById("stravaSecret").value = "";
+    }
+    async function connectStrava() {
+      try {
+        const x = await api("/api/strava-connect", {});
+        location.href = x.url;
+      } catch (e) {
+        document.getElementById("message").textContent = e.message;
+      }
+    }
+    async function synchronize() {
+      let ids = [...document.querySelectorAll(".ride:checked")].map(
+        (e) => e.value,
+      );
+      if (!ids.length) {
+        document.getElementById("message").textContent =
+          "Zaznacz przynajmniej jedną jazdę.";
+        return;
+      }
+      await action("/api/sync", {
+        ids,
+        garmin: document.getElementById("toGarmin").checked,
+        strava: document.getElementById("toStrava").checked,
+      });
+    }
+    async function refresh() {
+      try {
+        let x = await api("/api/status");
+        document.getElementById("message").textContent = x.message;
+        ["load", "sync"].forEach(
+          (id) => (document.getElementById(id).disabled = x.busy),
+        );
+        document.getElementById("mfaBox").classList.toggle("hide", !x.mfa);
+        document.getElementById("whooshState").textContent = x.settings
+          .whoosh_session
+          ? "Sesja zapamiętana. Możesz pobrać jazdy."
+          : "Kliknij „Połącz MyWhoosh” i zaloguj się.";
+        document.getElementById("accountState").textContent = x.settings
+          .garmin_email
+          ? "Garmin: " + x.settings.garmin_email
+          : "Wpisz dane Garmina w ustawieniach.";
+        document.getElementById("stravaState").textContent = x.settings.strava
+          ? "Strava: połączona do bezpośredniej wysyłki."
+          : "Strava: wybierz istniejące połączenie MyWhoosh lub skonfiguruj bezpośrednią wysyłkę.";
+        document.getElementById("toStrava").disabled = !x.settings.strava;
+        if (!initialized) {
+          document.getElementById("garminEmail").value =
+            x.settings.garmin_email;
+          document.getElementById("stravaID").value =
+            x.settings.strava_client_id;
+          initialized = true;
+        }
+        let sig = JSON.stringify(x.activities);
+        if (sig !== lastActivities && x.activities.length) {
+          lastActivities = sig;
+          document.getElementById("rideList").innerHTML =
+            "<table><thead><tr><th></th><th>Jazda</th><th>Data</th><th>Dystans*</th><th>Moc śr.</th></tr></thead><tbody>" +
+            x.activities
+              .map(
+                (a) =>
+                  '<tr><td><input class="ride" type="checkbox" value="' +
+                  esc(a.id) +
+                  '"></td><td>' +
+                  esc(a.name) +
+                  "</td><td>" +
+                  esc(date(a.date)) +
+                  "</td><td>" +
+                  esc(a.distance ?? "—") +
+                  "</td><td>" +
+                  esc(a.power ?? "—") +
+                  "</td></tr>",
+              )
+              .join("") +
+            "</tbody></table>";
+        }
+        document.getElementById("history").innerHTML = x.history.length
+          ? "<table><thead><tr><th>Jazda</th><th>Garmin</th><th>Strava bezpośrednio</th></tr></thead><tbody>" +
+            x.history
+              .map(
+                (h) =>
+                  "<tr><td>" +
+                  esc(h.name) +
+                  "</td><td>" +
+                  esc(h.garmin || "—") +
+                  "</td><td>" +
+                  esc(h.strava || "—") +
+                  "</td></tr>",
+              )
+              .join("") +
+            "</tbody></table>"
+          : "<p>Brak potwierdzonych wysyłek.</p>";
+        document.getElementById("events").innerHTML = x.events
+          .map((e) => esc(e.time) + " · " + esc(e.message))
+          .join("<br>");
+      } catch (e) {
+        document.getElementById("message").textContent =
+          "Brak połączenia z aplikacją. Otwórz ponownie Cadence Sync.";
+      }
+    }
+    refresh();
+    setInterval(refresh, 1500);
+  </script>
+</html>
