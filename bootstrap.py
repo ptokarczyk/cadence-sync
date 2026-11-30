@@ -13,7 +13,7 @@ from pathlib import Path
 
 def main():
     root = Path(__file__).resolve().parent
-    url = "http://127.0.0.1:" + os.environ.get("CADENCE_PORT", "18764")
+    url = "http://127.0.0.1:" + os.environ.get("CADENCE_PORT", "18765")
     data = Path(
         os.environ.get("CADENCE_DATA", str(Path.home() / "Library/Application Support/CadenceSync"))
     )

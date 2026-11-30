@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 (development)
+
+- Open the full interface inside the macOS app window, without an external browser.
+- Fetch all MyWhoosh history pages automatically on startup/sign-in.
+- Add workout search, individual/bulk selection, Garmin statuses and progress.
+- Continue exporting after an individual workout fails; retain confirmed successes.
+- Remove direct Strava upload, OAuth routes and configuration.
+- Use a free loopback port and stop the owned backend when quitting the app.
+
 ## 0.2.0
 
 - Initial public source release with native macOS launcher and local browser UI.

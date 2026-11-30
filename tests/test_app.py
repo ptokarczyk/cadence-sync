@@ -21,7 +21,16 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(
         server,
         "STATUS",
-        {"busy": False, "message": "", "mfa": False, "activities": [], "events": []},
+        {
+            "busy": False,
+            "message": "",
+            "mfa": False,
+            "activities": [],
+            "events": [],
+            "loaded": True,
+            "progress": {},
+            "results": [],
+        },
     )
     monkeypatch.setattr(server, "config", lambda: {})
 
@@ -47,7 +56,6 @@ def test_public_settings_never_return_passwords(monkeypatch):
         lambda: {
             "GARMIN_USERNAME": "example",
             "GARMIN_PASSWORD": "synthetic-private-password",
-            "STRAVA_CLIENT_SECRET": "synthetic-private-secret",
         },
     )
     result = json.dumps(server.settings_public())
@@ -115,38 +123,12 @@ def test_sync_does_not_repeat_confirmed_upload(tmp_path, monkeypatch):
     monkeypatch.setattr(
         server, "garmin", lambda _: SimpleNamespace(upload_activity=lambda path: calls.append(path))
     )
-    payload = {"ids": ["synthetic-id"], "garmin": True, "strava": False}
+    payload = {"ids": ["synthetic-id"]}
     server.sync(payload)
     server.sync(payload)
     assert len(calls) == 1
     assert not source.exists()
     assert list(server.read("history.json").values())[0]["garmin"] == "przesłano"
-
-
-def test_partial_success_survives_strava_failure(tmp_path, monkeypatch):
-    source = tmp_path / "original.fit"
-
-    def download(_):
-        make_fit(source)
-        return str(source)
-
-    monkeypatch.setattr(
-        server, "WHOOSH", SimpleNamespace(whoosh_id="synthetic-account", download_activity=download)
-    )
-    monkeypatch.setattr(
-        server, "RAW", {"synthetic-id": {"id": "synthetic-id", "title": "Synthetic ride"}}
-    )
-    monkeypatch.setattr(server, "garmin", lambda _: SimpleNamespace(upload_activity=lambda _: None))
-    server.write("strava.json", {"access_token": "synthetic-local-token"})
-
-    def fail(*_):
-        raise RuntimeError("synthetic remote failure")
-
-    monkeypatch.setattr(server, "upload_strava", fail)
-    with pytest.raises(RuntimeError):
-        server.sync({"ids": ["synthetic-id"], "garmin": True, "strava": True})
-    assert list(server.read("history.json").values())[0]["garmin"] == "przesłano"
-    assert not source.exists()
 
 
 @pytest.fixture
@@ -183,12 +165,6 @@ def test_http_rejects_cross_origin_mutations(http):
     assert not server.DATA.exists()
 
 
-def test_oauth_missing_or_expired_state_rejected(http):
-    assert requests.get(http + "/oauth/strava?state=invalid", timeout=3).status_code == 403
-    server.write("oauth.json", {"state": "synthetic-state", "expires_at": 1})
-    assert requests.get(http + "/oauth/strava?state=synthetic-state", timeout=3).status_code == 403
-
-
 def test_http_rejects_invalid_json_type(http):
     response = requests.post(
         http + "/api/settings", headers={"X-Cadence-Key": server.KEY}, json=[], timeout=3
@@ -196,42 +172,110 @@ def test_http_rejects_invalid_json_type(http):
     assert response.status_code == 400
 
 
-def test_refresh_preserves_strava_athlete_identity(monkeypatch):
-    server.write(
-        "strava.json",
-        {
-            "access_token": "synthetic-old",
-            "refresh_token": "synthetic-refresh",
-            "expires_at": 1,
-            "athlete": {"id": 123},
-        },
+def response(data):
+    return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: data)
+
+
+def connected_whoosh():
+    client = server.Whoosh({})
+    client.access_token = "synthetic-access-token"
+    client.whoosh_id = "synthetic-account"
+    return client
+
+
+def test_all_pages_are_loaded(monkeypatch):
+    calls = []
+
+    def post(*args, **kwargs):
+        page = kwargs["json"]["page"]
+        calls.append(page)
+        rows = [{"id": str(i)} for i in (range(10) if page == 1 else range(10, 18))]
+        return response(
+            {"data": {"results": rows, "currentPage": page, "totalPages": 2, "totalCount": 18}}
+        )
+
+    monkeypatch.setattr(server.requests, "post", post)
+    assert len(connected_whoosh().get_activities()) == 18
+    assert calls == [1, 2]
+
+
+def test_missing_pagination_metadata_reads_until_empty(monkeypatch):
+    pages = iter([[{"id": "a"}], [{"id": "b"}], []])
+    monkeypatch.setattr(
+        server.requests, "post", lambda *args, **kw: response({"data": {"results": next(pages)}})
     )
+    assert [a["id"] for a in connected_whoosh().get_activities()] == ["a", "b"]
+
+
+def test_repeated_page_cannot_report_complete_history(monkeypatch):
     monkeypatch.setattr(
         server.requests,
         "post",
-        lambda *a, **kw: SimpleNamespace(
-            raise_for_status=lambda: None,
-            json=lambda: {"access_token": "synthetic-new", "expires_at": 9999999999},
+        lambda *args, **kw: response({"data": {"results": [{"id": "same"}]}}),
+    )
+    with pytest.raises(RuntimeError, match="repeated"):
+        connected_whoosh().get_activities()
+
+
+def test_total_count_mismatch_rejected(monkeypatch):
+    monkeypatch.setattr(
+        server.requests,
+        "post",
+        lambda *args, **kw: response(
+            {"data": {"results": [{"id": "a"}], "totalPages": 1, "totalCount": 2}}
         ),
     )
-    assert server.strava_token() == "synthetic-new"
-    assert server.read("strava.json")["athlete"]["id"] == 123
+    with pytest.raises(RuntimeError, match="Incomplete"):
+        connected_whoosh().get_activities()
 
 
-def test_oauth_callback_consumes_state_once(http, monkeypatch):
-    server.write("oauth.json", {"state": "synthetic-state", "expires_at": 9999999999})
+def test_batch_continues_after_one_upload_fails(tmp_path, monkeypatch):
+    source = tmp_path / "original.fit"
+
+    def download(_):
+        make_fit(source)
+        return str(source)
+
+    calls = []
+
+    def upload(_):
+        calls.append(True)
+        if len(calls) == 1:
+            raise RuntimeError("synthetic-sensitive-response")
+
+    monkeypatch.setattr(
+        server, "WHOOSH", SimpleNamespace(whoosh_id="synthetic-account", download_activity=download)
+    )
     monkeypatch.setattr(
         server,
-        "config",
-        lambda: {"STRAVA_CLIENT_ID": "example", "STRAVA_CLIENT_SECRET": "synthetic-client-secret"},
+        "RAW",
+        {
+            "a": {"id": "a", "title": "First synthetic ride"},
+            "b": {"id": "b", "title": "Second synthetic ride"},
+        },
     )
-    monkeypatch.setattr(
-        server.requests,
-        "post",
-        lambda *a, **kw: SimpleNamespace(
-            raise_for_status=lambda: None, json=lambda: {"access_token": "synthetic-token"}
-        ),
+    monkeypatch.setattr(server, "garmin", lambda _: SimpleNamespace(upload_activity=upload))
+    server.sync({"ids": ["a", "b"]})
+    assert [r["status"] for r in server.STATUS["results"]] == ["błąd", "przesłano"]
+    assert "synthetic-sensitive-response" not in json.dumps(server.read("history.json"))
+    assert server.STATUS["progress"] == {"current": 2, "total": 2}
+    assert not source.exists()
+
+
+def test_account_keys_are_scoped_and_no_longer_depend_on_removed_integration(monkeypatch):
+    monkeypatch.setattr(server, "WHOOSH", SimpleNamespace(whoosh_id="synthetic-source"))
+    monkeypatch.setattr(server, "config", lambda: {"GARMIN_USERNAME": "first@example.invalid"})
+    first = server.history_key("ride")
+    monkeypatch.setattr(server, "config", lambda: {"GARMIN_USERNAME": "second@example.invalid"})
+    assert first != server.history_key("ride")
+
+
+def test_invalid_selection_rejected_before_job_starts(http):
+    response = requests.post(
+        http + "/api/sync",
+        headers={"X-Cadence-Key": server.KEY},
+        json={"ids": ["unknown"]},
+        timeout=3,
     )
-    url = http + "/oauth/strava?state=synthetic-state&code=synthetic-code&scope=activity:write"
-    assert requests.get(url, timeout=3, allow_redirects=False).status_code == 303
-    assert requests.get(url, timeout=3, allow_redirects=False).status_code == 403
+    assert response.status_code == 400
+    assert not server.STATUS["busy"]

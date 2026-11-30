@@ -29,7 +29,7 @@ DATA = Path(
     os.environ.get("CADENCE_DATA", str(Path.home() / "Library/Application Support/CadenceSync"))
 )
 os.umask(0o077)
-PORT = int(os.environ.get("CADENCE_PORT", "18764"))
+PORT = int(os.environ.get("CADENCE_PORT", "18765"))
 URL = f"http://127.0.0.1:{PORT}"
 KEY = secrets.token_urlsafe(32)
 LOCK = threading.Lock()
@@ -37,6 +37,9 @@ MFA = threading.Event()
 MFA_CODE = ""
 STATUS = {
     "busy": False,
+    "loaded": False,
+    "progress": {"current": 0, "total": 0},
+    "results": [],
     "message": "Gotowe. Pobierz listę jazd, aby rozpocząć.",
     "mfa": False,
     "activities": [],
@@ -76,15 +79,11 @@ def config():
 def settings_public():
     c = config()
     return {
-        "mywhoosh_email": c.get("MYWHOOSH_EMAIL", ""),
         "garmin_email": c.get("GARMIN_USERNAME", ""),
-        "credentials": all(
-            c.get(k)
-            for k in ["MYWHOOSH_EMAIL", "MYWHOOSH_PASSWORD", "GARMIN_USERNAME", "GARMIN_PASSWORD"]
+        "garmin_ready": bool(
+            c.get("GARMIN_USERNAME") and (c.get("GARMIN_PASSWORD") or (DATA / "garmin").exists())
         ),
-        "strava": bool(read("strava.json").get("access_token")),
         "whoosh_session": bool(read("whoosh.json").get("access_token")),
-        "strava_client_id": c.get("STRAVA_CLIENT_ID", ""),
     }
 
 
@@ -126,30 +125,56 @@ class Whoosh(MyWhooshService):
             },
         )
 
-    def get_activities(self, limit=30):
+    def get_activities(self):
+        """Read every page. Never label a partial/repeated page as a full history."""
         self.authenticate()
-        r = requests.post(
-            "https://service14.mywhoosh.com/v2/rider/profile/activities",
-            headers={
-                "Authorization": "Bearer " + self.access_token,
-                "Content-Type": "application/json",
-            },
-            json={"page": 1, "limit": limit, "sortDate": "DESC"},
-            timeout=30,
-        )
-        if r.status_code in (401, 403):
-            write("whoosh.json", {})
-            self.access_token = None
-            raise PermissionError("401")
-        r.raise_for_status()
-        data = r.json()
-        if isinstance(data, dict):
-            data = data.get("data", data)
-        if isinstance(data, dict):
-            data = data.get("results", data.get("activities", []))
-        if not isinstance(data, list):
-            raise RuntimeError("Invalid activity response")
-        return data[:limit]
+        activities, seen = [], set()
+        for page in range(1, 10001):
+            response = requests.post(
+                "https://service14.mywhoosh.com/v2/rider/profile/activities",
+                headers={"Authorization": "Bearer " + self.access_token},
+                json={"page": page, "sortDate": "DESC"},
+                timeout=30,
+            )
+            if response.status_code in (401, 403):
+                write("whoosh.json", {})
+                self.access_token = None
+                raise PermissionError("401")
+            response.raise_for_status()
+            body = response.json()
+            if isinstance(body, dict) and body.get("error"):
+                raise RuntimeError("MyWhoosh activity response error")
+            data = body.get("data", body) if isinstance(body, dict) else body
+            total_pages = data.get("totalPages") if isinstance(data, dict) else None
+            items = (
+                data.get("results", data.get("activities", [])) if isinstance(data, dict) else data
+            )
+            if not isinstance(items, list):
+                raise RuntimeError("Invalid activity response")
+            if not items:
+                if total_pages is not None and page < int(total_pages):
+                    raise RuntimeError("Incomplete activity history")
+                return activities
+            new_count = 0
+            for activity in items:
+                if not isinstance(activity, dict):
+                    raise RuntimeError("Invalid activity")
+                ident = activity_id(activity)
+                if not ident:
+                    raise RuntimeError("Activity has no identifier")
+                if ident not in seen:
+                    activities.append(activity)
+                    seen.add(ident)
+                    new_count += 1
+            event(f"Pobieranie historii MyWhoosh: {len(activities)} treningów (strona {page}).")
+            if total_pages is not None and page >= int(total_pages):
+                expected = data.get("totalCount")
+                if expected is not None and len(activities) != int(expected):
+                    raise RuntimeError("Incomplete activity history")
+                return activities
+            if not new_count:
+                raise RuntimeError("MyWhoosh repeated a page; history may be incomplete")
+        raise RuntimeError("Too many activity pages; history may be incomplete")
 
 
 def prompt_mfa():
@@ -186,6 +211,7 @@ def normalize(a):
     return {
         "id": ident,
         "name": a.get("name") or a.get("title") or "Jazda MyWhoosh",
+        "duration": a.get("rideDuration"),
         "date": a.get("date")
         or a.get("startTime")
         or a.get("timestamp")
@@ -224,141 +250,103 @@ WHOOSH = None
 RAW = {}
 
 
+SUCCESS = {"przesłano", "już istnieje"}
+
+
+def activity_id(activity):
+    return str(activity.get("id") or activity.get("_id") or activity.get("activityFileId") or "")
+
+
+def history_key(ident):
+    account = str(WHOOSH.whoosh_id) if WHOOSH else str(read("whoosh.json").get("whoosh_id", ""))
+    identity = [account, config().get("GARMIN_USERNAME", "").strip().lower(), ident]
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
 def load_activities():
     global WHOOSH, RAW
-    c = config()
-    WHOOSH = Whoosh(c)
-    items = WHOOSH.get_activities(30)
+    with LOCK:
+        STATUS["loaded"] = False
+    WHOOSH = Whoosh(config())
+    items = WHOOSH.get_activities()
     records = [normalize(a) for a in items]
-    RAW = {a["id"]: a["raw"] for a in records if a["id"]}
+    RAW = {a["id"]: a["raw"] for a in records}
     with LOCK:
         STATUS["activities"] = [{k: v for k, v in a.items() if k != "raw"} for a in records]
-    event(f"Pobrano {len(records)} jazd. Zaznacz jazdy do przesłania.")
-
-
-def strava_token():
-    s = read("strava.json")
-    c = config()
-    if not s.get("access_token"):
-        raise ValueError("Strava not connected")
-    if s.get("expires_at", 0) < time.time() + 120:
-        r = requests.post(
-            "https://www.strava.com/oauth/token",
-            data={
-                "client_id": c.get("STRAVA_CLIENT_ID"),
-                "client_secret": c.get("STRAVA_CLIENT_SECRET"),
-                "grant_type": "refresh_token",
-                "refresh_token": s["refresh_token"],
-            },
-            timeout=30,
-        )
-        r.raise_for_status()
-        s.update(r.json())
-        write("strava.json", s)
-    return s["access_token"]
-
-
-def upload_strava(file, external_id, entry):
-    token = strava_token()
-    headers = {"Authorization": "Bearer " + token}
-    if entry.get("strava_upload"):
-        uid = entry["strava_upload"]
-    else:
-        with open(file, "rb") as f:
-            r = requests.post(
-                "https://www.strava.com/api/v3/uploads",
-                headers=headers,
-                files={"file": ("mywhoosh.fit", f, "application/octet-stream")},
-                data={"data_type": "fit", "external_id": external_id, "trainer": "true"},
-                timeout=90,
-            )
-        r.raise_for_status()
-        data = r.json()
-        uid = data["id"]
-        entry["strava_upload"] = uid
-    for _ in range(12):
-        r = requests.get(
-            f"https://www.strava.com/api/v3/uploads/{uid}", headers=headers, timeout=30
-        )
-        r.raise_for_status()
-        data = r.json()
-        if data.get("activity_id"):
-            return "przesłano"
-        if data.get("error"):
-            if "duplicate" in data["error"].lower():
-                return "już istnieje"
-            raise RuntimeError("Strava rejected file")
-        time.sleep(2)
-    return "przetwarzanie"
+        STATUS["loaded"] = True
+    event(f"Pobrano całą historię: {len(records)} treningów. Zaznacz treningi do Garmin Connect.")
 
 
 def sync(payload):
-    if WHOOSH is None:
-        raise ValueError("reload activities")
+    if WHOOSH is None or not STATUS.get("loaded"):
+        raise ValueError("Najpierw pobierz historię treningów.")
     ids = payload.get("ids", [])
-    to_g = bool(payload.get("garmin"))
-    to_s = bool(payload.get("strava"))
-    if not ids or not (to_g or to_s):
-        raise ValueError("selection")
-    c = config()
+    if (
+        not isinstance(ids, list)
+        or not ids
+        or any(not isinstance(i, str) or i not in RAW for i in ids)
+    ):
+        raise ValueError("Zaznacz poprawne treningi z listy.")
+    ids = list(dict.fromkeys(ids))
     ledger = read("history.json")
-    g = None
-    if to_s and not read("strava.json").get("access_token"):
-        raise ValueError("Strava not connected")
-    if to_g:
-        g = garmin(c)
-    for ident in ids:
-        a = RAW.get(ident)
-        if not a:
-            raise ValueError("reload activities")
-        key = hashlib.sha256(
-            (
-                str(WHOOSH.whoosh_id)
-                + c.get("GARMIN_USERNAME", "")
-                + str(read("strava.json").get("athlete", {}).get("id", ""))
-                + ident
-            ).encode()
-        ).hexdigest()
+    pending = [
+        ident for ident in ids if ledger.get(history_key(ident), {}).get("garmin") not in SUCCESS
+    ]
+    with LOCK:
+        STATUS["progress"] = {"current": 0, "total": len(ids)}
+        STATUS["results"] = []
+    client = garmin(config()) if pending else None
+    for index, ident in enumerate(ids, 1):
+        activity = RAW[ident]
+        key = history_key(ident)
         entry = ledger.setdefault(
-            key, {"name": normalize(a)["name"], "date": str(normalize(a)["date"])}
+            key,
+            {
+                "activity_id": ident,
+                "name": normalize(activity)["name"],
+                "date": str(normalize(activity)["date"]),
+            },
         )
-        event("Synchronizacja: " + entry["name"])
-        # Do not download an activity already confirmed in all selected destinations.
-        if (not to_g or entry.get("garmin") in ("przesłano", "już istnieje")) and (
-            not to_s or entry.get("strava") in ("przesłano", "już istnieje")
-        ):
-            event("Pominięto wcześniej przesłaną jazdę: " + entry["name"])
-            continue
         original = None
+        event(f"Synchronizacja {index}/{len(ids)}: {entry['name']}")
         try:
-            original = WHOOSH.download_activity(a)
-            with tempfile.TemporaryDirectory() as tmp:
-                fixed = Path(tmp) / "garmin.fit"
-                modify_fit(original, fixed)
-                if to_g and entry.get("garmin") not in ("przesłano", "już istnieje"):
+            if entry.get("garmin") not in SUCCESS:
+                original = WHOOSH.download_activity(activity)
+                with tempfile.TemporaryDirectory() as temp:
+                    fixed = Path(temp) / "garmin.fit"
+                    modify_fit(original, fixed)
                     try:
-                        g.upload_activity(str(fixed))
+                        client.upload_activity(str(fixed))
                         entry["garmin"] = "przesłano"
-                    except Exception as e:
+                    except Exception as exc:
                         if getattr(
-                            getattr(e, "response", None), "status_code", None
-                        ) == 409 or "409" in str(e):
+                            getattr(exc, "response", None), "status_code", None
+                        ) == 409 or "409" in str(exc):
                             entry["garmin"] = "już istnieje"
                         else:
                             raise
-                    write("history.json", ledger)
-                    event("Garmin: " + entry["garmin"])
-                if to_s and entry.get("strava") not in ("przesłano", "już istnieje"):
-                    try:
-                        entry["strava"] = upload_strava(original, "mywhoosh-" + ident, entry)
-                    finally:
-                        write("history.json", ledger)
-                    event("Strava: " + entry["strava"])
+                entry.pop("error", None)
+        except Exception as exc:
+            entry["garmin"] = "błąd"
+            entry["error"] = errtext(exc)
         finally:
             if original:
                 Path(original).unlink(missing_ok=True)
+            write("history.json", ledger)
+            with LOCK:
+                STATUS["progress"]["current"] = index
+                STATUS["results"].append(
+                    {
+                        "id": ident,
+                        "name": entry["name"],
+                        "status": entry["garmin"],
+                        "error": entry.get("error", ""),
+                    }
+                )
+    failures = sum(r["status"] == "błąd" for r in STATUS["results"])
     event(
-        "Zakończono. Status każdego serwisu znajdziesz w historii. Zsynchronizuj zegarek z Garmin Connect, aby sprawdzić wskaźniki treningowe."
+        f"Zakończono: {len(ids) - failures}/{len(ids)} treningów w Garmin Connect."
+        + (f" Niepowodzenia: {failures}. Możesz ponowić tylko te treningi." if failures else "")
     )
 
 
@@ -406,51 +394,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply({"error": "host"}, 403)
         u = urllib.parse.urlparse(self.path)
         if u.path == "/health":
-            return self.reply({"app": "cadence-sync", "version": "0.2.0"})
+            return self.reply({"app": "cadence-sync", "version": "0.3.0"})
         if u.path == "/":
             page = (ROOT / "index.html").read_text().replace("__KEY__", KEY)
             return self.reply(page.encode(), ctype="text/html")
-        if u.path == "/oauth/strava":
-            q = urllib.parse.parse_qs(u.query)
-            c = config()
-            saved = read("oauth.json")
-            state = q.get("state", [""])[0]
-            if (
-                not state
-                or not saved.get("state")
-                or saved.get("expires_at", 0) < time.time()
-                or not secrets.compare_digest(state, saved["state"])
-            ):
-                return self.reply({"error": "Invalid state"}, 403)
-            write("oauth.json", {})
-            try:
-                if not q.get("code") or "activity:write" not in q.get("scope", [""])[0]:
-                    raise ValueError("scope")
-                r = requests.post(
-                    "https://www.strava.com/oauth/token",
-                    data={
-                        "client_id": c["STRAVA_CLIENT_ID"],
-                        "client_secret": c["STRAVA_CLIENT_SECRET"],
-                        "code": q["code"][0],
-                        "grant_type": "authorization_code",
-                    },
-                    timeout=30,
-                )
-                r.raise_for_status()
-                write("strava.json", r.json())
-                write("oauth.json", {})
-                self.send_response(303)
-                self.send_header("Location", "/")
-                self.end_headers()
-                return
-            except Exception as e:
-                return self.reply({"error": errtext(e)}, 400)
         if u.path.startswith("/api/"):
             if self.headers.get("X-Cadence-Key") != KEY:
                 return self.reply({"error": "auth"}, 403)
             if u.path == "/api/status":
                 with LOCK:
                     out = json.loads(json.dumps(STATUS))
+                ledger = read("history.json")
+                for activity in out["activities"]:
+                    saved = ledger.get(history_key(activity["id"]), {})
+                    activity["garmin"] = saved.get("garmin", "")
+                    activity["error"] = saved.get("error", "")
                 out["settings"] = settings_public()
                 out["history"] = list(read("history.json").values())[::-1]
                 return self.reply(out)
@@ -487,7 +445,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     },
                 )
                 WHOOSH = None
-                event("MyWhoosh połączony. Możesz pobrać jazdy.")
+                event("MyWhoosh połączony. Pobieram historię treningów…")
+                job(load_activities)
                 return self.reply({"ok": True})
             if self.path == "/api/whoosh-login":
                 import subprocess
@@ -512,8 +471,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "MYWHOOSH_PASSWORD",
                     "GARMIN_USERNAME",
                     "GARMIN_PASSWORD",
-                    "STRAVA_CLIENT_ID",
-                    "STRAVA_CLIENT_SECRET",
                 ]:
                     if p.get(k):
                         c[k] = str(p[k]).strip() if "PASSWORD" not in k else str(p[k])
@@ -532,26 +489,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 write("settings.json", c)
                 WHOOSH = None
                 return self.reply({"ok": True})
-            if self.path == "/api/strava-connect":
-                c = config()
-                if not c.get("STRAVA_CLIENT_ID") or not c.get("STRAVA_CLIENT_SECRET"):
-                    raise ValueError("Strava client")
-                state = secrets.token_urlsafe(32)
-                write("oauth.json", {"state": state, "expires_at": time.time() + 600})
-                query = urllib.parse.urlencode(
-                    {
-                        "client_id": c["STRAVA_CLIENT_ID"],
-                        "redirect_uri": URL + "/oauth/strava",
-                        "response_type": "code",
-                        "approval_prompt": "auto",
-                        "scope": "activity:write",
-                        "state": state,
-                    }
-                )
-                return self.reply({"url": "https://www.strava.com/oauth/authorize?" + query})
             if self.path == "/api/load":
                 return self.reply({"ok": job(load_activities)})
             if self.path == "/api/sync":
+                ids = p.get("ids", [])
+                if (
+                    not isinstance(ids, list)
+                    or not ids
+                    or not STATUS.get("loaded")
+                    or any(not isinstance(i, str) or i not in RAW for i in ids)
+                ):
+                    return self.reply({"error": "Zaznacz treningi z pobranej listy."}, 400)
                 return self.reply({"ok": job(sync, p)})
             return self.reply({"error": "not found"}, 404)
         except Exception as e:
@@ -566,6 +514,8 @@ def main():
         server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:
         sys.exit(0)
+    if read("whoosh.json").get("access_token"):
+        job(load_activities)
     server.serve_forever()
 
 
