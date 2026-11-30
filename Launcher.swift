@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             DispatchQueue.main.async {
                 self.checking = false
                 guard self.timer != nil else { return }
-                if json?["app"] as? String == "cadence-sync" && json?["version"] as? String == "0.3.0" {
+                if json?["app"] as? String == "cadence-sync" && json?["version"] as? String == "0.3.1" {
                     self.timer?.invalidate(); self.timer = nil
                     self.web.load(URLRequest(url: self.address))
                 } else if self.attempts > 60 || self.serverProcess?.isRunning == false {

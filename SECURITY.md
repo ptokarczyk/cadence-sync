@@ -19,8 +19,9 @@ Never attach passwords, tokens, FIT files, browser exports, or raw account respo
   `~/Library/Application Support/CadenceSync` by default. `CADENCE_DATA` can override it.
 - JSON files are written with mode `0600` in a directory created with mode `0700`.
   These are filesystem permissions, **not encryption** or macOS Keychain storage.
-- The native MyWhoosh login uses WKWebView's website data store; the associated
-  website cookies may also persist in macOS-managed WebKit storage.
+- The native MyWhoosh login uses a nonpersistent WKWebView data store. Website
+  cookies are temporary; the API session is saved locally only after MyWhoosh's
+  activities endpoint accepts it. Failed verification preserves the old session.
 - Local software running as the same user can access local account data.
 - Secrets and training files are excluded from Git and from build inputs. Error
   messages intentionally omit raw service responses, tokens, and signed URLs.

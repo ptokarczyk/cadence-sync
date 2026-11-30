@@ -25,8 +25,12 @@ MyWhoosh sync script is not required.
 
 1. Open **Cadence Sync**.
 2. For first use, select **Połącz MyWhoosh** and sign in on the official website
-   in the authentication window. The session is saved locally. After sign-in,
-   the app fetches the full workout history automatically.
+   in the authentication window. It opens `/auth/login`, with email, password,
+   and MyWhoosh's reCAPTCHA. Complete the reCAPTCHA yourself when requested.
+   **Pokaż formularz logowania** opens a fresh form if needed. The window closes
+   only after MyWhoosh accepts the session; the app then saves it locally and
+   fetches the full workout history automatically. A rejected session leaves
+   the previous saved session intact.
 3. Select **Ustaw konto Garmin**, enter the destination account, and save.
    Garmin MFA codes are entered inside the app when requested.
 4. Select the workouts to export. **Zaznacz nieprzesłane** selects the currently
@@ -80,7 +84,9 @@ game session is active; prefer website sign-in.
 Settings, service sessions and confirmed-upload history are stored in
 `~/Library/Application Support/CadenceSync`. Files use `0600` permissions and the
 directory is created with `0700`; they are not encrypted or stored in Keychain.
-WKWebView's website cookies also persist in macOS-managed storage.
+The MyWhoosh sign-in window uses a temporary WKWebView data store; its cookies
+are not retained between sign-in windows. The verified API session is saved
+in the local data directory so normal app launches do not require another login.
 See [SECURITY.md](SECURITY.md). No account data is part of the source or app bundle.
 
 For development, copy `.env.example` to `.env` or use the app settings.
