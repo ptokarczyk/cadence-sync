@@ -13,8 +13,8 @@ Never attach passwords, tokens, FIT files, browser exports, or raw account respo
 ## Local data
 
 - The HTTP server binds only to `127.0.0.1` and validates the Host header.
-- Browser API calls use a process-local random key; state-changing requests also
-  validate the Origin header. The OAuth callback uses expiring, single-use state.
+- Embedded-window API calls use a process-local random key; state-changing requests also
+  validate the Origin header.
 - Settings, service tokens, and the upload ledger are stored in
   `~/Library/Application Support/CadenceSync` by default. `CADENCE_DATA` can override it.
 - JSON files are written with mode `0600` in a directory created with mode `0700`.
@@ -24,8 +24,6 @@ Never attach passwords, tokens, FIT files, browser exports, or raw account respo
 - Local software running as the same user can access local account data.
 - Secrets and training files are excluded from Git and from build inputs. Error
   messages intentionally omit raw service responses, tokens, and signed URLs.
-- The app does not embed third-party OAuth client secrets. Each direct-Strava user
-  must supply their own app registration and authorize their own account.
 
 To reset, quit the app and stop any running backend, revoke access at the services,
 and remove the local data directory. Do not put account data inside the repository.

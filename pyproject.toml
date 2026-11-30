@@ -1,7 +1,7 @@
 [project]
 name = "cadence-sync"
-version = "0.2.0"
-description = "Local macOS MyWhoosh to Garmin Connect and Strava synchronizer"
+version = "0.3.0"
+description = "Local macOS MyWhoosh to Garmin Connect desktop synchronizer"
 requires-python = ">=3.11"
 license = "GPL-3.0-only"
 readme = "README.md"

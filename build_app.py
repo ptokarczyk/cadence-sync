@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 def main():
@@ -74,7 +74,7 @@ def main():
     shutil.copy2(ROOT / "LICENSE", resources / "LICENSE")
     shutil.copy2(ROOT / "THIRD_PARTY_NOTICES.md", resources / "THIRD_PARTY_NOTICES.md")
     info = {
-        "CFBundleIdentifier": "local.cadence.sync",
+        "CFBundleIdentifier": "local.cadence.sync.desktop",
         "CFBundleShortVersionString": VERSION,
         "CFBundleName": "CadenceSync",
         "CFBundleDisplayName": "Cadence Sync",
