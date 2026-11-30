@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.3.0 (development)
+## 0.3.1
+
+- Open the current MyWhoosh `/auth/login` route instead of the events fallback.
+- Start sign-in with temporary website storage and provide a visible reset button.
+- Keep the login window open until the backend verifies the session with MyWhoosh.
+- Preserve the previous local session when a new session is rejected.
+- Cover accepted, rejected, and malformed session responses in offline tests.
+
+## 0.3.0
 
 - Open the full interface inside the macOS app window, without an external browser.
 - Fetch all MyWhoosh history pages automatically on startup/sign-in.

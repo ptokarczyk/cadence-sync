@@ -279,3 +279,55 @@ def test_invalid_selection_rejected_before_job_starts(http):
     )
     assert response.status_code == 400
     assert not server.STATUS["busy"]
+
+
+def test_website_session_validated_before_storage(http, monkeypatch):
+    previous = {"access_token": "synthetic-existing-session", "whoosh_id": "existing"}
+    server.write("whoosh.json", previous)
+    monkeypatch.setattr(server.requests, "post", lambda *a, **kw: SimpleNamespace(status_code=401))
+    # Use a separate Session so the fake MyWhoosh POST does not intercept our local request.
+    session = requests.Session()
+    r = session.post(
+        http + "/api/whoosh-session",
+        headers={"X-Cadence-Key": server.KEY},
+        json={"token": "synthetic-rejected-session-token-000000", "uuid": "synthetic-id"},
+        timeout=3,
+    )
+    assert r.status_code == 400
+    assert server.read("whoosh.json") == previous
+
+
+def test_valid_website_session_saved_and_history_load_started(http, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        server.requests, "post", lambda *a, **kw: response({"data": {"results": []}})
+    )
+    monkeypatch.setattr(server, "job", lambda fn, *args: calls.append(fn) or True)
+    session = requests.Session()
+    r = session.post(
+        http + "/api/whoosh-session",
+        headers={"X-Cadence-Key": server.KEY},
+        json={"token": "synthetic-accepted-session-token-000000", "uuid": "synthetic-id"},
+        timeout=3,
+    )
+    assert r.status_code == 200
+    assert r.json()["ok"] is True
+    assert server.read("whoosh.json")["whoosh_id"] == "synthetic-id"
+    assert calls == [server.load_activities]
+
+
+def test_error_payload_cannot_replace_website_session(monkeypatch):
+    monkeypatch.setattr(
+        server.requests, "post", lambda *a, **kw: response({"error": True, "data": {"results": []}})
+    )
+    with pytest.raises(PermissionError):
+        server.validate_whoosh_session("synthetic-accepted-session-token-000000", "synthetic-id")
+    assert not server.DATA.exists()
+
+
+def test_website_session_with_unexpected_schema_is_rejected(monkeypatch):
+    monkeypatch.setattr(
+        server.requests, "post", lambda *a, **kw: response({"data": {"html": "synthetic"}})
+    )
+    with pytest.raises(ValueError):
+        server.validate_whoosh_session("synthetic-accepted-session-token-000000", "synthetic-id")

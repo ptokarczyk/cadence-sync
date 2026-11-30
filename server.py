@@ -177,6 +177,33 @@ class Whoosh(MyWhooshService):
         raise RuntimeError("Too many activity pages; history may be incomplete")
 
 
+def validate_whoosh_session(token, uuid):
+    """Verify a website token with MyWhoosh before replacing an existing session."""
+    if (
+        not isinstance(token, str)
+        or not 30 < len(token) <= 16384
+        or not isinstance(uuid, str)
+        or not 0 < len(uuid) <= 512
+    ):
+        raise ValueError("Invalid session")
+    response = requests.post(
+        "https://service14.mywhoosh.com/v2/rider/profile/activities",
+        headers={"Authorization": "Bearer " + token},
+        json={"page": 1, "sortDate": "DESC"},
+        timeout=30,
+    )
+    if response.status_code in (401, 403):
+        raise PermissionError("401")
+    response.raise_for_status()
+    body = response.json()
+    if isinstance(body, dict) and body.get("error"):
+        raise PermissionError("401")
+    data = body.get("data", body) if isinstance(body, dict) else body
+    rows = data.get("results", data.get("activities")) if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        raise ValueError("Invalid session response")
+
+
 def prompt_mfa():
     global MFA_CODE
     MFA_CODE = ""
@@ -394,7 +421,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply({"error": "host"}, 403)
         u = urllib.parse.urlparse(self.path)
         if u.path == "/health":
-            return self.reply({"app": "cadence-sync", "version": "0.3.0"})
+            return self.reply({"app": "cadence-sync", "version": "0.3.1"})
         if u.path == "/":
             page = (ROOT / "index.html").read_text().replace("__KEY__", KEY)
             return self.reply(page.encode(), ctype="text/html")
@@ -432,10 +459,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if STATUS["busy"] and self.path != "/api/mfa":
                 return self.reply({"error": "Poczekaj na zakończenie operacji."}, 409)
             if self.path == "/api/whoosh-session":
-                token = str(p.get("token", ""))
-                uuid = str(p.get("uuid", ""))
-                if len(token) < 30 or not uuid:
-                    raise ValueError("session")
+                token = p.get("token", "")
+                uuid = p.get("uuid", "")
+                validate_whoosh_session(token, uuid)
                 write(
                     "whoosh.json",
                     {
